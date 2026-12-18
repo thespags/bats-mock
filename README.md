@@ -166,6 +166,12 @@ stub date '-r 222 : fake_date "$@"'
 Use single quotes around the plan line,
 so that `"$@"` means the arguments of the stubbed call.
 
+### Repeated stubs
+
+`stub_repeated` takes the same plan as `stub`,
+but every call runs the first line that matches, in any order.
+`unstub` still requires at least as many calls as there are plan lines.
+
 ### Unstubbing
 
 Once the test case is done,

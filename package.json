@@ -2,9 +2,10 @@
   "name": "bats-mock",
   "description": "Mocking/stubbing library for BATS (Bash Automated Testing System)",
   "version": "1.2.5",
+  "private": true,
   "author": "Sam Stephenson <sstephenson@gmail.com> (http://sstephenson.us/)",
   "bugs": {
-    "url": "https://github.com/jasonkarns/bats-mock/issues"
+    "url": "https://github.com/thespags/bats-mock/issues"
   },
   "contributors": [
     "Mislav Marohnić <mislav.marohnic@gmail.com> (http://mislav.net)",
@@ -18,7 +19,7 @@
     "load.bash",
     "stub.bash"
   ],
-  "homepage": "https://github.com/jasonkarns/bats-mock#readme",
+  "homepage": "https://github.com/thespags/bats-mock#readme",
   "keywords": [
     "bash",
     "bats",
@@ -35,12 +36,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jasonkarns/bats-mock.git"
+    "url": "git+https://github.com/thespags/bats-mock.git"
   },
   "scripts": {
     "lint": "fixpack",
     "posttest": "npm run lint",
     "postversion": "git push --follow-tags",
-    "test": "echo todo"
+    "test": "bats test"
   }
 }
