@@ -3,7 +3,10 @@ set -e
 
 status=127
 program="${0##*/}"
-PROGRAM="$(echo "$program" | tr a-z- A-Z_)"
+# Must match _bats_mock_prefix in stub.bash.
+PROGRAM="$(printf '%s' "$program" | tr a-z A-Z)"
+PROGRAM="${PROGRAM//[^A-Z0-9_]/_}"
+[[ $PROGRAM != [0-9]* ]] || PROGRAM="_$PROGRAM"
 
 _STUB_PLAN="${PROGRAM}_STUB_PLAN"
 _STUB_RUN="${PROGRAM}_STUB_RUN"
@@ -13,7 +16,7 @@ _STUB_RESULT="${PROGRAM}_STUB_RESULT"
 _STUB_END="${PROGRAM}_STUB_END"
 _STUB_DEBUG="${PROGRAM}_STUB_DEBUG"
 
-if [ -n "${!_STUB_DEBUG}" ]; then
+if [ -n "${!_STUB_DEBUG}" ] && [ -z "${!_STUB_END}" ]; then
   echo "$program" "$@" >&${!_STUB_DEBUG}
 fi
 
@@ -25,6 +28,10 @@ fi
 eval "${_STUB_INDEX}"=1
 eval "${_STUB_RESULT}"=0
 [ ! -e "${!_STUB_RUN}" ] || source "${!_STUB_RUN}"
+# Failed calls are recorded here and reported by unstub, because the code under
+# test may swallow the exit status and output of the call itself.
+errors="${!_STUB_RUN}.errors"
+matched=
 
 # Expose this for stub scripts.
 inspect_args() {
@@ -48,7 +55,7 @@ index=0
 for line in "${lines[@]}"; do
   index=$(($index + 1))
 
-  if [[ -z "${!_STUB_END}" && -n "${!_STUB_NOINDEX}" || $index -eq "${!_STUB_INDEX}" ]]; then
+  if [[ -z "${!_STUB_END}" ]] && [[ -n "${!_STUB_NOINDEX}" || $index -eq "${!_STUB_INDEX}" ]]; then
     # We found the plan line we're interested in.
     # Start off by assuming success.
     result=0
@@ -56,6 +63,8 @@ for line in "${lines[@]}"; do
     # Split the line into an array of arguments to
     # match and a command to run to produce output.
     command=" $line"
+    unset patterns
+    patterns=
     if [ "$command" != "${command/ : }" ]; then
       patterns="${command%% : *}"
       command="${command#* : }"
@@ -75,8 +84,9 @@ for line in "${lines[@]}"; do
       pattern="${patterns[$i]}"
       argument="${arguments[$i]}"
 
+      # As a glob, or else literally: "[*]" matches the argument "[*]".
       case "$argument" in
-        $pattern ) ;;
+        $pattern | "$pattern" ) ;;
         * ) result=1 ;;
       esac
     done
@@ -84,6 +94,7 @@ for line in "${lines[@]}"; do
     # If the arguments matched, evaluate the command
     # in a subshell. Otherwise, log the failure.
     if [ $result -eq 0 ] ; then
+      matched=1
       set +e
       ( eval "$command" )
       status="$?"
@@ -91,6 +102,10 @@ for line in "${lines[@]}"; do
       [ -z "${!_STUB_NOINDEX}" ] || break
     elif [ -z "${!_STUB_NOINDEX}" ]; then
       eval "${_STUB_RESULT}"=1
+      { printf '%s: invocation %s did not match\n' "$program" "${!_STUB_INDEX}"
+        printf '  expected: %s\n' "${patterns[*]}"
+        printf '  got:      %s\n' "$(inspect_args "$@")"
+      } >> "$errors"
     fi
   fi
 done
@@ -104,7 +119,15 @@ if [ -n "${!_STUB_END}" ]; then
   # the requested index, we failed.
   if [ $index -ge "${!_STUB_INDEX}" ]; then
     eval "${_STUB_RESULT}"=1
+    echo "$program: expected $index invocations, got $((${!_STUB_INDEX} - 1))" >&2
+    if [ -z "${!_STUB_NOINDEX}" ]; then
+      for ((i = ${!_STUB_INDEX}; i <= index; i++)); do
+        printf '  missing %s: %s\n' "$i" "${lines[i - 1]}" >&2
+      done
+    fi
   fi
+  [ ! -e "$errors" ] || cat "$errors" >&2
+  rm -f "$errors"
 
   # Return the result.
   exit "${!_STUB_RESULT}"
@@ -114,6 +137,11 @@ else
   # of lines in the plan file, we failed.
   if [[ -z "${!_STUB_NOINDEX}" && "${!_STUB_INDEX}" -gt $index ]]; then
     eval "${_STUB_RESULT}"=1
+    printf '%s: unexpected invocation %s (plan has %s): %s\n' \
+      "$program" "${!_STUB_INDEX}" "$index" "$(inspect_args "$@")" >> "$errors"
+  elif [[ -n "${!_STUB_NOINDEX}" && -z "$matched" ]]; then
+    eval "${_STUB_RESULT}"=1
+    printf '%s: no plan line matched: %s\n' "$program" "$(inspect_args "$@")" >> "$errors"
   fi
 
   # Write out the run information.
