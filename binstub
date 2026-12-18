@@ -137,7 +137,7 @@ for line in "${lines[@]}"; do
     result=1
 
     # Quoted patterns first.
-    if [[ -n $plain ]] && split_line "$line"; then
+    if [[ ${BATS_MOCK_QUOTED_PATTERNS:-1} != 0 && -n $plain ]] && split_line "$line"; then
       patterns=(${words[@]+"${words[@]}"})
       expected="${line%"$command"}"
       expected="${expected% : }"

@@ -84,6 +84,13 @@ If the quoted reading does not match,
 the pattern is also tried split on spaces with the quotes kept,
 so `'{"id":1}'` still matches that JSON.
 
+To turn quoting off and treat quotes as ordinary characters,
+as the original does, set this before or after loading the library:
+
+```bats
+BATS_MOCK_QUOTED_PATTERNS=0
+```
+
 So, in order to stub `date`,
 we could use something like this in a test case
 (where `format_date` is the function under test,

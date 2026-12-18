@@ -24,6 +24,20 @@ reject() { # plan-patterns, arguments...
   run unstub mytool
 }
 
+@test "BATS_MOCK_QUOTED_PATTERNS=0 treats quotes as ordinary characters" {
+  BATS_MOCK_QUOTED_PATTERNS=0
+  reject "-c 'two words'" -c 'two words'
+  reject '--json "number"' --json number
+  check '--json "number"' --json '"number"'
+}
+
+@test "quoting can be switched per test, after loading" {
+  BATS_MOCK_QUOTED_PATTERNS=0
+  reject "'x'" x
+  BATS_MOCK_QUOTED_PATTERNS=1
+  check "'x'" x
+}
+
 @test "single and double quotes keep spaces in one argument" {
   check "-c 'two words'" -c 'two words'
   check '-c "two words"' -c 'two words'

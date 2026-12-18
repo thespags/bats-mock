@@ -7,6 +7,10 @@ BATS_MOCK_BINDIR="${BATS_MOCK_TMPDIR}/bin"
 
 PATH="$BATS_MOCK_BINDIR:$PATH"
 
+# Set to 0 to treat quotes in patterns as ordinary characters. Exported so that
+# binstub sees it, including when a test changes it after loading.
+export BATS_MOCK_QUOTED_PATTERNS="${BATS_MOCK_QUOTED_PATTERNS:-1}"
+
 # Absolute, so the shim still resolves when this file is sourced by a relative path.
 BATS_MOCK_LIBDIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
