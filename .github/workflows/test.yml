@@ -7,14 +7,14 @@ permissions: { contents: read }
 
 jobs:
   test:
-    uses: nodenv/.github/.github/workflows/test.yml@v7
-    with: { superlinter: false } # TODO renable superlinter
-    permissions:
-      contents: read
-      packages: read
-      id-token: write
-      security-events: write
-      statuses: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npx --yes bats@1 test
 
   superlinter:
     runs-on: ubuntu-latest

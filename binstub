@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 set -e
 
+# Run a tool from the PATH as it was before stubs were put on it.
+_bats_mock_tool() { PATH="${BATS_MOCK_ORIG_PATH:-$PATH}" "$@"; }
+
 status=127
 program="${0##*/}"
-PROGRAM="$(echo "$program" | tr a-z- A-Z_)"
+# Must match _bats_mock_prefix in stub.bash.
+PROGRAM="$(printf '%s' "$program" | _bats_mock_tool tr a-z A-Z)"
+PROGRAM="${PROGRAM//[^A-Z0-9_]/_}"
+[[ $PROGRAM != [0-9]* ]] || PROGRAM="_$PROGRAM"
 
 _STUB_PLAN="${PROGRAM}_STUB_PLAN"
 _STUB_RUN="${PROGRAM}_STUB_RUN"
@@ -13,7 +19,7 @@ _STUB_RESULT="${PROGRAM}_STUB_RESULT"
 _STUB_END="${PROGRAM}_STUB_END"
 _STUB_DEBUG="${PROGRAM}_STUB_DEBUG"
 
-if [ -n "${!_STUB_DEBUG}" ]; then
+if [ -n "${!_STUB_DEBUG}" ] && [ -z "${!_STUB_END}" ]; then
   echo "$program" "$@" >&${!_STUB_DEBUG}
 fi
 
@@ -25,6 +31,10 @@ fi
 eval "${_STUB_INDEX}"=1
 eval "${_STUB_RESULT}"=0
 [ ! -e "${!_STUB_RUN}" ] || source "${!_STUB_RUN}"
+# Failed calls are recorded here and reported by unstub, because the code under
+# test may swallow the exit status and output of the call itself.
+_bats_mock_errors="${!_STUB_RUN}.errors"
+_bats_mock_matched=
 
 # Expose this for stub scripts.
 inspect_args() {
@@ -42,48 +52,128 @@ inspect_args() {
   done
 }
 
+# Split "pattern... : command" the way a shell would, without evaluating
+# anything. Quoted characters match literally. Sets words and command; fails on
+# an unterminated quote or when there is no unquoted " : ".
+_bats_mock_split_line() {
+  local line="$1" quote='' word='' started='' quoted='' c i start=0
+  _bats_mock_words=()
+  for ((i = 0; i < ${#line}; i++)); do
+    c="${line:i:1}"
+    if [[ -z $quote && ($c == ' ' || $c == $'\t') ]]; then
+      [ -n "$started" ] || continue
+      if [[ $word == : && -z $quoted && $c == ' ' ]] && [[ $start -eq 0 || ${line:start-1:1} == ' ' ]]; then
+        command="${line:i+1}"
+        return 0
+      fi
+      _bats_mock_words[${#_bats_mock_words[@]}]="$word"
+      word='' started='' quoted=''
+      continue
+    fi
+    [ -n "$started" ] || start=$i
+    started=1
+    if [[ -z $quote && ($c == "'" || $c == '"') ]]; then
+      quote=$c quoted=1
+    elif [[ $c == "$quote" ]]; then
+      quote=''
+    elif [[ $c == \\ && $quote != "'" ]]; then
+      i=$((i + 1))
+      c="${line:i:1}"
+      if [[ -z $quote ]]; then
+        word+="\\$c" quoted=1
+      else
+        # Within double quotes a backslash only escapes these.
+        [[ $c == [\"\\\$\`] ]] || word+='\\'
+        _bats_mock_append_literal "$c"
+      fi
+    elif [[ -n $quote ]]; then
+      _bats_mock_append_literal "$c"
+    else
+      word+="$c"
+    fi
+  done
+  return 1
+}
+
+# Add a character to word, escaped if a glob would treat it specially.
+_bats_mock_append_literal() {
+  case "$1" in
+    '*' | '?' | '[' | ']' | '(' | ')' | '|' | \\) word+="\\$1" ;;
+    *) word+="$1" ;;
+  esac
+}
+
+# Do the leading arguments match the patterns?
+_bats_mock_match_args() {
+  local i pattern
+  for ((i = 0; i < ${#_bats_mock_patterns[@]}; i++)); do
+    pattern="${_bats_mock_patterns[$i]}"
+    [[ -n $pattern || $i -lt ${#_bats_mock_arguments[@]} ]] || return 1
+    # As a glob, or else literally: "[*]" matches the argument "[*]".
+    case "${_bats_mock_arguments[$i]}" in
+      $pattern | "$pattern") ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+# Arguments for a failure message. Unlike inspect_args, shows empty ones.
+_bats_mock_show() {
+  local arg sep=''
+  for arg; do
+    printf '%s' "$sep"
+    if [ -n "$arg" ]; then inspect_args "$arg"; else printf "''"; fi
+    sep=' '
+  done
+}
+
 # Loop over each line in the plan.
 IFS=$'\n' read -d '' -r -a lines < "${!_STUB_PLAN}" || true
 index=0
 for line in "${lines[@]}"; do
   index=$(($index + 1))
 
-  if [[ -z "${!_STUB_END}" && -n "${!_STUB_NOINDEX}" || $index -eq "${!_STUB_INDEX}" ]]; then
+  if [[ -z "${!_STUB_END}" ]] && [[ -n "${!_STUB_NOINDEX}" || $index -eq "${!_STUB_INDEX}" ]]; then
     # We found the plan line we're interested in.
     # Start off by assuming success.
     result=0
 
-    # Split the line into an array of arguments to
-    # match and a command to run to produce output.
+    # Split the line into patterns to match and a command to run.
     command=" $line"
+    _bats_mock_plain=
     if [ "$command" != "${command/ : }" ]; then
-      patterns="${command%% : *}"
+      _bats_mock_plain="${command%% : *}"
       command="${command#* : }"
     fi
+    _bats_mock_expected="${_bats_mock_plain# }"
+    _bats_mock_plain_command="$command"
+    _bats_mock_arguments=("$@")
+    result=1
+    _bats_mock_quoted_command=
 
-    # Naively split patterns by whitespace for now.
-    # In the future, use a sed script to split while
-    # respecting quoting.
-    set -f
-    patterns=($patterns)
-    set +f
-    arguments=("$@")
+    # Quoted patterns first.
+    if [[ ${BATS_MOCK_QUOTED_PATTERNS:-1} != 0 && -n $_bats_mock_plain ]] && _bats_mock_split_line "$line"; then
+      _bats_mock_patterns=(${_bats_mock_words[@]+"${_bats_mock_words[@]}"})
+      _bats_mock_expected="${line%"$command"}"
+      _bats_mock_expected="${_bats_mock_expected% : }"
+      _bats_mock_quoted_command="$command"
+      ! _bats_mock_match_args || result=0
+    fi
 
-    # Match the expected argument patterns to actual
-    # arguments.
-    for (( i=0; i<${#patterns[@]}; i++ )); do
-      pattern="${patterns[$i]}"
-      argument="${arguments[$i]}"
-
-      case "$argument" in
-        $pattern ) ;;
-        * ) result=1 ;;
-      esac
-    done
+    # Otherwise split on whitespace and keep quotes as ordinary characters, so
+    # that plans such as '{"id":1} : ...' still match.
+    if [[ $result -ne 0 ]]; then
+      command="$_bats_mock_plain_command"
+      set -f
+      _bats_mock_patterns=($_bats_mock_plain)
+      set +f
+      ! _bats_mock_match_args || result=0
+    fi
 
     # If the arguments matched, evaluate the command
     # in a subshell. Otherwise, log the failure.
     if [ $result -eq 0 ] ; then
+      _bats_mock_matched=1
       set +e
       ( eval "$command" )
       status="$?"
@@ -91,6 +181,15 @@ for line in "${lines[@]}"; do
       [ -z "${!_STUB_NOINDEX}" ] || break
     elif [ -z "${!_STUB_NOINDEX}" ]; then
       eval "${_STUB_RESULT}"=1
+      # A quote in the pattern can pair with one in the command. The command
+      # left over is then not valid Bash, so report the unquoted reading.
+      if [[ -n $_bats_mock_quoted_command ]] && ! "$BASH" -n -c "$_bats_mock_quoted_command" 2>/dev/null; then
+        _bats_mock_expected="${_bats_mock_plain# }"
+      fi
+      { printf '%s: invocation %s did not match\n' "$program" "${!_STUB_INDEX}"
+        printf '  expected: %s\n' "$_bats_mock_expected"
+        printf '  got:      %s\n' "$(_bats_mock_show "$@")"
+      } >> "$_bats_mock_errors"
     fi
   fi
 done
@@ -98,13 +197,23 @@ done
 
 if [ -n "${!_STUB_END}" ]; then
   # Clean up the run file.
-  rm -f "${!_STUB_RUN}"
+  _bats_mock_tool rm -f "${!_STUB_RUN}"
 
   # If the number of lines in the plan is larger than
   # the requested index, we failed.
   if [ $index -ge "${!_STUB_INDEX}" ]; then
     eval "${_STUB_RESULT}"=1
+    _bats_mock_least=
+    [ -z "${!_STUB_NOINDEX}" ] || _bats_mock_least='at least '
+    echo "$program: expected ${_bats_mock_least}$index invocations, got $((${!_STUB_INDEX} - 1))" >&2
+    if [ -z "${!_STUB_NOINDEX}" ]; then
+      for ((i = ${!_STUB_INDEX}; i <= index; i++)); do
+        printf '  missing %s: %s\n' "$i" "${lines[i - 1]}" >&2
+      done
+    fi
   fi
+  [ ! -e "$_bats_mock_errors" ] || _bats_mock_tool cat "$_bats_mock_errors" >&2
+  _bats_mock_tool rm -f "$_bats_mock_errors"
 
   # Return the result.
   exit "${!_STUB_RESULT}"
@@ -114,6 +223,11 @@ else
   # of lines in the plan file, we failed.
   if [[ -z "${!_STUB_NOINDEX}" && "${!_STUB_INDEX}" -gt $index ]]; then
     eval "${_STUB_RESULT}"=1
+    printf '%s: unexpected invocation %s (plan has %s): %s\n' \
+      "$program" "${!_STUB_INDEX}" "$index" "$(_bats_mock_show "$@")" >> "$_bats_mock_errors"
+  elif [[ -n "${!_STUB_NOINDEX}" && -z "$_bats_mock_matched" ]]; then
+    eval "${_STUB_RESULT}"=1
+    printf '%s: no plan line matched: %s\n' "$program" "$(_bats_mock_show "$@")" >> "$_bats_mock_errors"
   fi
 
   # Write out the run information.

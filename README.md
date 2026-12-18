@@ -2,6 +2,25 @@
 
 Mocking/stubbing library for [BATS (Bash Automated Testing System)][bats-core]
 
+This is a fork of [jasonkarns/bats-mock][upstream].
+Thank you to [Jason Karns][jasonkarns]
+for extracting, publishing and maintaining the original.
+
+The original stays close to the stubs in [ruby-build][].
+This fork does not aim to: the intent is to add more features and fixes.
+
+## Changes from the original
+
+- Quoted patterns, such as `-c 'two words'`.
+- `unstub` says which calls were missing, mismatched or extra,
+  and no longer runs the commands of unused plan lines.
+- `stub_repeated` fails on a call that matches no plan line,
+  and no longer affects later stubs of the same program.
+- Each test gets its own mock directory.
+- A pattern matches as a glob or literally, so `[0]` matches `[0]`.
+- Program names containing dots can be stubbed,
+  as can tools the library uses itself, such as `rm` and `cat`.
+
 ## Installation
 
 ### Git
@@ -10,13 +29,10 @@ The recommended installation is with git-subtree.
 Assuming your project's bats tests are in `test/`:
 
 ```console
-# v1 can be any valid ref (tag, branch, commit) of the bats-mock repo
-git subtree add --prefix test/helpers/bats-mock https://github.com/jasonkarns/bats-mock v1 --squash
+git subtree add --prefix test/helpers/bats-mock https://github.com/thespags/bats-mock main --squash
 
-# pull a future bats-mock release (say, v2) with:
-# git subtree pull --prefix test/helpers/bats-mock https://github.com/jasonkarns/bats-mock v2 --squash
-
-# bats-mock keeps a "major version" tag pinned to the highest corresponding tag
+# pull later changes with:
+# git subtree pull --prefix test/helpers/bats-mock https://github.com/thespags/bats-mock main --squash
 ```
 
 then in `test/test_helper.bash`:
@@ -25,20 +41,15 @@ then in `test/test_helper.bash`:
 load helpers/bats-mock/stub
 ```
 
-### npm
-
-Also available as an [npm module](https://www.npmjs.com/package/bats-mock)
-if you're into that sort of thing.
-
-```console
-npm install --save-dev bats-mock
-```
-
-then in `test/test_helper.bash`:
+If the repository is in a directory named `bats-mock` on `BATS_LIB_PATH`,
+this works too:
 
 ```bats
-load ../node_modules/bats-mock/stub
+bats_load_library bats-mock
 ```
+
+The [npm package named `bats-mock`](https://www.npmjs.com/package/bats-mock)
+is the original, not this fork.
 
 ## Usage
 
@@ -62,6 +73,30 @@ arg1 arg2 ... : only_run if args matched
 ```
 
 The expected args (and the colon) is optional.
+
+Each expected argument is a glob pattern (`*`, `?`, `[...]`),
+and also matches an argument identical to it.
+Arguments beyond the patterns are ignored.
+
+Quote a pattern to keep spaces in one argument,
+or to match glob characters literally:
+
+```bats
+stub ssh "host 'uptime -p' : echo up"
+stub find "-name '*.txt' : echo notes.txt"
+```
+
+Quotes work as in the shell, but nothing is expanded or evaluated.
+If the quoted reading does not match,
+the pattern is also tried split on spaces with the quotes kept,
+so `'{"id":1}'` still matches that JSON.
+
+To turn quoting off and treat quotes as ordinary characters,
+as the original does, set this before or after loading the library:
+
+```bats
+BATS_MOCK_QUOTED_PATTERNS=0
+```
 
 So, in order to stub `date`,
 we could use something like this in a test case
@@ -107,6 +142,36 @@ Finally, when the stub is removed with `unstub`,
 there is a final check to ensure there are no remaining un-met plans
 (which would indicated an expected invocation that did not occur).
 
+A failing `unstub` explains itself,
+even if the code under test hid the failed call:
+
+```text
+ssh: invocation 1 did not match
+  expected: host 'uptime -p'
+  got:      host uptime
+```
+
+### Using functions
+
+The command in a plan line can call a function.
+It runs in a separate Bash process, so export the function first:
+
+```bats
+fake_date() { echo "faked with $*"; }
+export -f fake_date
+
+stub date '-r 222 : fake_date "$@"'
+```
+
+Use single quotes around the plan line,
+so that `"$@"` means the arguments of the stubbed call.
+
+### Repeated stubs
+
+`stub_repeated` takes the same plan as `stub`,
+but every call runs the first line that matches, in any order.
+`unstub` still requires at least as many calls as there are plan lines.
+
 ### Unstubbing
 
 Once the test case is done,
@@ -141,6 +206,8 @@ Many thanks to its author and contributors:
 [Sam Stephenson][sstephenson] and [Mislav Marohnić][mislav].
 
 [ruby-build]: https://github.com/sstephenson/ruby-build
+[upstream]: https://github.com/jasonkarns/bats-mock
+[jasonkarns]: https://github.com/jasonkarns
 [sstephenson]: https://github.com/sstephenson
 [mislav]: https://github.com/mislav
 [bats-core]: https://github.com/bats-core
