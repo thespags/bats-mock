@@ -15,6 +15,7 @@
   },
   "files": [
     "binstub",
+    "load.bash",
     "stub.bash"
   ],
   "homepage": "https://github.com/jasonkarns/bats-mock#readme",

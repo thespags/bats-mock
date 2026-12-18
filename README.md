@@ -41,6 +41,13 @@ then in `test/test_helper.bash`:
 load helpers/bats-mock/stub
 ```
 
+If the repository is in a directory named `bats-mock` on `BATS_LIB_PATH`,
+this works too:
+
+```bats
+bats_load_library bats-mock
+```
+
 The [npm package named `bats-mock`](https://www.npmjs.com/package/bats-mock)
 is the original, not this fork.
 
@@ -143,6 +150,21 @@ ssh: invocation 1 did not match
   expected: host 'uptime -p'
   got:      host uptime
 ```
+
+### Using functions
+
+The command in a plan line can call a function.
+It runs in a separate Bash process, so export the function first:
+
+```bats
+fake_date() { echo "faked with $*"; }
+export -f fake_date
+
+stub date '-r 222 : fake_date "$@"'
+```
+
+Use single quotes around the plan line,
+so that `"$@"` means the arguments of the stubbed call.
 
 ### Unstubbing
 
