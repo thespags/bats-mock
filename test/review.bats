@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2016,SC2164
 # Isolation of the library from the test that uses it, and failure messages.
 
 bats_require_minimum_version 1.5.0

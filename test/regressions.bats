@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2016,SC2034,SC2164
 # Fixed defects, and the failure messages of unstub.
 
 bats_require_minimum_version 1.5.0

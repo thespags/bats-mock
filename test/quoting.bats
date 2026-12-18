@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC1003,SC2016,SC2034,SC2164
 # Quoted patterns.
 
 bats_require_minimum_version 1.5.0

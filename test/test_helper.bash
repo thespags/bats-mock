@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034
 # Give every test its own mock directory, so that the suite cannot collide with
 # itself (or with leftovers in the shared BATS_TMPDIR) under --jobs.
 load_stub_isolated() {
