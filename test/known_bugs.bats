@@ -10,7 +10,9 @@ setup() {
   known_bug "#17"
   cd "$BATS_TEST_TMPDIR"
   stub mytool "sleep 0.3; echo 1" "sleep 0.3; echo 2" "sleep 0.3; echo 3"
-  mytool >>out & mytool >>out & mytool >>out &
+  mytool >>out &
+  mytool >>out &
+  mytool >>out &
   wait
   [ "$(sort out | tr '\n' ' ')" = "1 2 3 " ]
 }

@@ -9,7 +9,7 @@ for extracting, publishing and maintaining the original.
 The original stays close to the stubs in [ruby-build][].
 This fork does not aim to: the intent is to add more features and fixes.
 
-### Changes from the original
+## Changes from the original
 
 - Quoted patterns, such as `-c 'two words'`.
 - `unstub` says which calls were missing, mismatched or extra,
