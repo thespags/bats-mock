@@ -6,14 +6,6 @@ setup() {
   load_stub_isolated
 }
 
-@test "#18 a quoted pattern containing spaces matches one argument" {
-  known_bug "#60, PR 18"
-  stub mytool "-c 'two words' : echo ok"
-  run mytool -c 'two words'
-  [ "$output" = ok ]
-  unstub mytool
-}
-
 @test "#17 concurrent calls each consume their own plan line" {
   known_bug "#17"
   cd "$BATS_TEST_TMPDIR"

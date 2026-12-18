@@ -4,7 +4,7 @@ set -e
 status=127
 program="${0##*/}"
 # Must match _bats_mock_prefix in stub.bash.
-PROGRAM="$(printf '%s' "$program" | tr a-z A-Z)"
+PROGRAM="$(printf '%s' "$program" | command -p tr a-z A-Z)"
 PROGRAM="${PROGRAM//[^A-Z0-9_]/_}"
 [[ $PROGRAM != [0-9]* ]] || PROGRAM="_$PROGRAM"
 
@@ -49,6 +49,70 @@ inspect_args() {
   done
 }
 
+# Split "pattern... : command" the way a shell would, without evaluating
+# anything. Quoted characters match literally. Sets words and command; fails on
+# an unterminated quote or when there is no unquoted " : ".
+split_line() {
+  local line="$1" quote='' word='' started='' quoted='' c i start=0
+  words=()
+  for ((i = 0; i < ${#line}; i++)); do
+    c="${line:i:1}"
+    if [[ -z $quote && ($c == ' ' || $c == $'\t') ]]; then
+      [ -n "$started" ] || continue
+      if [[ $word == : && -z $quoted && $c == ' ' ]] && [[ $start -eq 0 || ${line:start-1:1} == ' ' ]]; then
+        command="${line:i+1}"
+        return 0
+      fi
+      words[${#words[@]}]="$word"
+      word='' started='' quoted=''
+      continue
+    fi
+    [ -n "$started" ] || start=$i
+    started=1
+    if [[ -z $quote && ($c == "'" || $c == '"') ]]; then
+      quote=$c quoted=1
+    elif [[ $c == "$quote" ]]; then
+      quote=''
+    elif [[ $c == \\ && $quote != "'" ]]; then
+      i=$((i + 1))
+      c="${line:i:1}"
+      if [[ -z $quote ]]; then
+        word+="\\$c" quoted=1
+      else
+        # Within double quotes a backslash only escapes these.
+        [[ $c == [\"\\\$\`] ]] || word+='\\'
+        append_literal "$c"
+      fi
+    elif [[ -n $quote ]]; then
+      append_literal "$c"
+    else
+      word+="$c"
+    fi
+  done
+  return 1
+}
+
+# Add a character to word, escaped if a glob would treat it specially.
+append_literal() {
+  case "$1" in
+    '*' | '?' | '[' | ']' | '(' | ')' | '|' | \\) word+="\\$1" ;;
+    *) word+="$1" ;;
+  esac
+}
+
+# Do the leading arguments match the patterns?
+match_args() {
+  local i pattern
+  for ((i = 0; i < ${#patterns[@]}; i++)); do
+    pattern="${patterns[$i]}"
+    # As a glob, or else literally: "[*]" matches the argument "[*]".
+    case "${arguments[$i]}" in
+      $pattern | "$pattern") ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
 # Loop over each line in the plan.
 IFS=$'\n' read -d '' -r -a lines < "${!_STUB_PLAN}" || true
 index=0
@@ -60,36 +124,35 @@ for line in "${lines[@]}"; do
     # Start off by assuming success.
     result=0
 
-    # Split the line into an array of arguments to
-    # match and a command to run to produce output.
+    # Split the line into patterns to match and a command to run.
     command=" $line"
-    unset patterns
-    patterns=
+    plain=
     if [ "$command" != "${command/ : }" ]; then
-      patterns="${command%% : *}"
+      plain="${command%% : *}"
       command="${command#* : }"
     fi
-
-    # Naively split patterns by whitespace for now.
-    # In the future, use a sed script to split while
-    # respecting quoting.
-    set -f
-    patterns=($patterns)
-    set +f
+    expected="${plain# }"
+    plain_command="$command"
     arguments=("$@")
+    result=1
 
-    # Match the expected argument patterns to actual
-    # arguments.
-    for (( i=0; i<${#patterns[@]}; i++ )); do
-      pattern="${patterns[$i]}"
-      argument="${arguments[$i]}"
+    # Quoted patterns first.
+    if [[ -n $plain ]] && split_line "$line"; then
+      patterns=(${words[@]+"${words[@]}"})
+      expected="${line%"$command"}"
+      expected="${expected% : }"
+      ! match_args || result=0
+    fi
 
-      # As a glob, or else literally: "[*]" matches the argument "[*]".
-      case "$argument" in
-        $pattern | "$pattern" ) ;;
-        * ) result=1 ;;
-      esac
-    done
+    # Otherwise split on whitespace and keep quotes as ordinary characters, so
+    # that plans such as '{"id":1} : ...' still match.
+    if [[ $result -ne 0 ]]; then
+      command="$plain_command"
+      set -f
+      patterns=($plain)
+      set +f
+      ! match_args || result=0
+    fi
 
     # If the arguments matched, evaluate the command
     # in a subshell. Otherwise, log the failure.
@@ -103,7 +166,7 @@ for line in "${lines[@]}"; do
     elif [ -z "${!_STUB_NOINDEX}" ]; then
       eval "${_STUB_RESULT}"=1
       { printf '%s: invocation %s did not match\n' "$program" "${!_STUB_INDEX}"
-        printf '  expected: %s\n' "${patterns[*]}"
+        printf '  expected: %s\n' "$expected"
         printf '  got:      %s\n' "$(inspect_args "$@")"
       } >> "$errors"
     fi
@@ -113,7 +176,7 @@ done
 
 if [ -n "${!_STUB_END}" ]; then
   # Clean up the run file.
-  rm -f "${!_STUB_RUN}"
+  command -p rm -f "${!_STUB_RUN}"
 
   # If the number of lines in the plan is larger than
   # the requested index, we failed.
@@ -126,8 +189,8 @@ if [ -n "${!_STUB_END}" ]; then
       done
     fi
   fi
-  [ ! -e "$errors" ] || cat "$errors" >&2
-  rm -f "$errors"
+  [ ! -e "$errors" ] || command -p cat "$errors" >&2
+  command -p rm -f "$errors"
 
   # Return the result.
   exit "${!_STUB_RESULT}"

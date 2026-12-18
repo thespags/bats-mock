@@ -13,7 +13,7 @@ BATS_MOCK_LIBDIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Variable name prefix for a program; binstub must derive it the same way.
 _bats_mock_prefix() {
   local prefix
-  prefix="$(printf '%s' "$1" | tr a-z A-Z)"
+  prefix="$(printf '%s' "$1" | command -p tr a-z A-Z)"
   prefix="${prefix//[^A-Z0-9_]/_}"
   [[ $prefix != [0-9]* ]] || prefix="_$prefix"
   printf '%s' "$prefix"
@@ -29,10 +29,10 @@ stub() {
   export "${prefix}_STUB_RUN"="${BATS_MOCK_TMPDIR}/${program}-stub-run"
   export "${prefix}_STUB_END"=
 
-  mkdir -p "${BATS_MOCK_BINDIR}"
-  ln -sf "${BATS_MOCK_LIBDIR}/binstub" "${BATS_MOCK_BINDIR}/${program}"
+  command -p mkdir -p "${BATS_MOCK_BINDIR}"
+  command -p ln -sf "${BATS_MOCK_LIBDIR}/binstub" "${BATS_MOCK_BINDIR}/${program}"
 
-  touch "${BATS_MOCK_TMPDIR}/${program}-stub-plan"
+  command -p touch "${BATS_MOCK_TMPDIR}/${program}-stub-plan"
   for arg in "$@"; do printf "%s\n" "$arg" >> "${BATS_MOCK_TMPDIR}/${program}-stub-plan"; done
 }
 
@@ -60,8 +60,8 @@ unstub() {
   local STATUS=0
   "$path" || STATUS="$?"
 
-  rm -f "$path"
-  rm -f "${dir}/${program}-stub-plan" "${dir}/${program}-stub-run" "${dir}/${program}-stub-run.errors"
+  command -p rm -f "$path"
+  command -p rm -f "${dir}/${program}-stub-plan" "${dir}/${program}-stub-run" "${dir}/${program}-stub-run.errors"
   unset "${prefix}_STUB_NOINDEX"
   return "$STATUS"
 }
